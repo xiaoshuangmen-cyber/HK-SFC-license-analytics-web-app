@@ -8,8 +8,8 @@ const AppState = {
   rawRecords: [],       // 全量解析记录
   filteredRecords: [],  // 当前条件过滤后的记录
   isDefaultData: true,
-  currentFilename: 'SFC_持牌公司名单_20261015_161728.xlsx',
-  lastUpdateTime: '2026-10-15 16:17',
+  currentFilename: (window.SFC_DATA_META && window.SFC_DATA_META.filename) || 'SFC_持牌公司名单_20261102_103647.xlsx',
+  lastUpdateTime: (window.SFC_DATA_META && window.SFC_DATA_META.lastUpdate) || '2026-11-02 10:36',
   
   // 过滤控制
   filterLicenseType: 'all', // all, type1, type9, both, bank, no_asset, va
@@ -110,9 +110,20 @@ function initEventListeners() {
   }
 
   if (resetBtn) {
-    resetBtn.addEventListener('click', () => {
+    resetBtn.addEventListener('click', async () => {
+      await clearCustomData();
       loadInitialData();
-      showToast('已恢复预置的 2026-10-15 全量数据', 'success');
+      showToast('已恢复系统预置的最新全量数据', 'success');
+    });
+  }
+
+  // 还原默认数据按钮
+  const restoreDefaultBtn = document.getElementById('btn-restore-default');
+  if (restoreDefaultBtn) {
+    restoreDefaultBtn.addEventListener('click', async () => {
+      await clearCustomData();
+      loadInitialData();
+      showToast('已恢复系统预置的最新全量数据', 'success');
     });
   }
 
@@ -190,13 +201,90 @@ function initEventListeners() {
   });
 }
 
+// IndexedDB 轻量持久化存储，保障用户在浏览器端上传 Excel 后刷新依然保留
+const DB_NAME = 'SFC_Analytics_DB';
+const DB_STORE = 'uploaded_dataset';
+const DB_KEY = 'latest_excel';
+
+function openAppDB() {
+  return new Promise((resolve) => {
+    if (!window.indexedDB) return resolve(null);
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) {
+        db.createObjectStore(DB_STORE);
+      }
+    };
+    request.onsuccess = (e) => resolve(e.target.result);
+    request.onerror = () => resolve(null);
+  });
+}
+
+async function saveCustomData(filename, lastUpdate, records) {
+  try {
+    const db = await openAppDB();
+    if (!db) return;
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put({ filename, lastUpdate, records }, DB_KEY);
+  } catch (err) {
+    console.warn('保存本地数据失败:', err);
+  }
+}
+
+async function loadCustomData() {
+  try {
+    const db = await openAppDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      const tx = db.transaction(DB_STORE, 'readonly');
+      const req = tx.objectStore(DB_STORE).get(DB_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (err) {
+    return null;
+  }
+}
+
+async function clearCustomData() {
+  try {
+    const db = await openAppDB();
+    if (!db) return;
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).delete(DB_KEY);
+  } catch (err) {
+    console.warn('清除本地数据失败:', err);
+  }
+}
+
 // 加载初始数据
-function loadInitialData() {
+async function loadInitialData() {
+  // 1. 优先尝试从本地 IndexedDB 读取用户此前导入过的自定义数据
+  const custom = await loadCustomData();
+  if (custom && Array.isArray(custom.records) && custom.records.length > 0) {
+    AppState.rawRecords = custom.records;
+    AppState.isDefaultData = false;
+    AppState.currentFilename = custom.filename;
+    AppState.lastUpdateTime = custom.lastUpdate;
+    updateSourceBadge(true);
+    applyFiltersAndRender();
+    return;
+  }
+
+  // 2. 加载系统预置默认数据（动态读取最新抓取的元数据）
+  if (window.SFC_DATA_META) {
+    AppState.currentFilename = window.SFC_DATA_META.filename;
+    AppState.lastUpdateTime = window.SFC_DATA_META.lastUpdate;
+  } else {
+    AppState.currentFilename = 'SFC_持牌公司名单_20261102_103647.xlsx';
+    AppState.lastUpdateTime = '2026-11-02 10:36';
+  }
+
   if (window.SFC_DEFAULT_DATA && Array.isArray(window.SFC_DEFAULT_DATA)) {
     AppState.rawRecords = window.SFC_DEFAULT_DATA;
     AppState.isDefaultData = true;
-    AppState.currentFilename = 'SFC_持牌公司名单_20261015_161728.xlsx';
-    updateSourceBadge();
+    updateSourceBadge(false);
     applyFiltersAndRender();
   } else {
     // 降级尝试从本地抓取 json
@@ -205,7 +293,7 @@ function loadInitialData() {
       .then(data => {
         AppState.rawRecords = data.map(normalizeRawRecord);
         AppState.isDefaultData = true;
-        updateSourceBadge();
+        updateSourceBadge(false);
         applyFiltersAndRender();
       })
       .catch(err => {
@@ -320,9 +408,12 @@ function handleExcelUpload(file) {
       AppState.lastUpdateTime = new Date().toLocaleString();
       AppState.currentPage = 1;
 
-      updateSourceBadge();
+      // 持久化存储到 IndexedDB
+      saveCustomData(file.name, AppState.lastUpdateTime, AppState.rawRecords);
+
+      updateSourceBadge(true);
       applyFiltersAndRender();
-      showToast(`成功解析导入 ${AppState.rawRecords.length} 家持牌公司数据！`, 'success');
+      showToast(`成功解析导入 ${AppState.rawRecords.length} 家持牌公司数据！已自动保存在本地`, 'success');
     } catch (err) {
       console.error(err);
       showToast(`Excel 解析失败: ${err.message}`, 'error');
@@ -334,14 +425,26 @@ function handleExcelUpload(file) {
 }
 
 // 更新数据源标识
-function updateSourceBadge() {
+function updateSourceBadge(isCustom = !AppState.isDefaultData) {
   const fileBadge = document.getElementById('current-file-badge');
   const countBadge = document.getElementById('current-count-badge');
   const timeBadge = document.getElementById('current-time-badge');
+  const customTag = document.getElementById('ds-custom-tag');
+  const tipTag = document.getElementById('ds-tip');
   
   if (fileBadge) fileBadge.textContent = AppState.currentFilename;
   if (countBadge) countBadge.textContent = `${AppState.rawRecords.length.toLocaleString()} 家`;
   if (timeBadge) timeBadge.textContent = AppState.lastUpdateTime;
+
+  if (customTag && tipTag) {
+    if (isCustom) {
+      customTag.style.display = 'inline-flex';
+      tipTag.style.display = 'none';
+    } else {
+      customTag.style.display = 'none';
+      tipTag.style.display = 'inline';
+    }
+  }
 }
 
 // 排序函数：优先级 1: 1号牌拿牌时间(最新优先)，优先级 2: 9号牌拿牌时间(最新优先)

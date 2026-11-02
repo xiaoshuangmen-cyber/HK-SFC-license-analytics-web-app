@@ -48,19 +48,24 @@
       <div class="ds-info">
         <div class="ds-tag">
           <i data-lucide="file-spreadsheet" style="width: 14px; height: 14px; color: var(--primary-cyan);"></i>
-          <span>当前数据源：<strong id="current-file-badge">SFC_持牌公司名单_20261015_161728.xlsx</strong></span>
+          <span>当前数据源：<strong id="current-file-badge">SFC_持牌公司名单_20261102_103647.xlsx</strong></span>
         </div>
         <div class="ds-tag">
           <i data-lucide="database" style="width: 14px; height: 14px; color: var(--primary-emerald);"></i>
-          <span>持牌机构量：<strong id="current-count-badge">3,672 家</strong></span>
+          <span>持牌机构量：<strong id="current-count-badge">3,680 家</strong></span>
         </div>
         <div class="ds-tag">
           <i data-lucide="clock" style="width: 14px; height: 14px; color: #9CA3AF;"></i>
-          <span>基准时间：<span id="current-time-badge">2026-10-15 16:17</span></span>
+          <span>基准时间：<span id="current-time-badge">2026-11-02 10:36</span></span>
         </div>
       </div>
       <div class="ds-controls">
-        <span style="font-size: 0.75rem; color: var(--text-secondary);">支持拖拽更新的 Excel 文件随时覆盖分析</span>
+        <span id="ds-custom-tag" style="display: none; align-items: center; gap: 6px; font-size: 0.75rem; color: #34D399; font-weight: 500;">
+          <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #10B981;"></span>
+          已加载本地自定义数据
+          <button id="btn-restore-default" class="btn btn-secondary btn-sm" style="padding: 0.2rem 0.5rem; font-size: 0.7rem; margin-left: 4px;">还原默认数据</button>
+        </span>
+        <span id="ds-tip" style="font-size: 0.75rem; color: var(--text-secondary);">支持拖拽更新的 Excel 文件随时覆盖分析</span>
       </div>
     </section>
 
@@ -80,7 +85,7 @@
           <span class="kpi-title">持牌公司总数</span>
           <div class="kpi-icon"><i data-lucide="building-2" style="width: 16px; height: 16px;"></i></div>
         </div>
-        <div class="kpi-value" id="kpi-total-companies">3,672</div>
+        <div class="kpi-value" id="kpi-total-companies">3,680</div>
         <div class="kpi-footer">
           <span class="trend-badge trend-up">●</span> 活跃受监管法人机构
         </div>
@@ -91,7 +96,7 @@
           <span class="kpi-title">1号牌 (证券交易)</span>
           <div class="kpi-icon"><i data-lucide="trending-up" style="width: 16px; height: 16px;"></i></div>
         </div>
-        <div class="kpi-value" id="kpi-type1-count">1,622</div>
+        <div class="kpi-value" id="kpi-type1-count">1,655</div>
         <div class="kpi-footer">
           <span>经纪及券商基础牌照</span>
         </div>
@@ -102,7 +107,7 @@
           <span class="kpi-title">9号牌 (资产管理)</span>
           <div class="kpi-icon"><i data-lucide="briefcase" style="width: 16px; height: 16px;"></i></div>
         </div>
-        <div class="kpi-value" id="kpi-type9-count">2,534</div>
+        <div class="kpi-value" id="kpi-type9-count">2,542</div>
         <div class="kpi-footer">
           <span>公募/私募/对冲资管主力</span>
         </div>
@@ -113,7 +118,7 @@
           <span class="kpi-title">1+9号 双牌旗舰机构</span>
           <div class="kpi-icon"><i data-lucide="shield-check" style="width: 16px; height: 16px;"></i></div>
         </div>
-        <div class="kpi-value" id="kpi-both-count">1,310</div>
+        <div class="kpi-value" id="kpi-both-count">784</div>
         <div class="kpi-footer">
           <span>券商+资管全能综合体</span>
         </div>
@@ -135,9 +140,9 @@
           <span class="kpi-title">2026年内新获批</span>
           <div class="kpi-icon"><i data-lucide="calendar" style="width: 16px; height: 16px;"></i></div>
         </div>
-        <div class="kpi-value" id="kpi-recent-count">195 家</div>
+        <div class="kpi-value" id="kpi-recent-count">206 家</div>
         <div class="kpi-footer">
-          <span class="trend-badge trend-up">稳健上行</span> 截至 10 月最新
+          <span class="trend-badge trend-up">稳健上行</span> 截至 11 月最新
         </div>
       </div>
 
@@ -146,7 +151,7 @@
           <span class="kpi-title">虚拟资产 (VA) 机构</span>
           <div class="kpi-icon"><i data-lucide="coins" style="width: 16px; height: 16px;"></i></div>
         </div>
-        <div class="kpi-value" id="kpi-va-count">56</div>
+        <div class="kpi-value" id="kpi-va-count">134</div>
         <div class="kpi-footer">
           <span>Web3/数字资产创新牌照</span>
         </div>
@@ -157,7 +162,7 @@
           <span class="kpi-title">资产受限机构比例</span>
           <div class="kpi-icon"><i data-lucide="lock" style="width: 16px; height: 16px;"></i></div>
         </div>
-        <div class="kpi-value" id="kpi-noasset-ratio">42.8%</div>
+        <div class="kpi-value" id="kpi-noasset-ratio">61.5%</div>
         <div class="kpi-footer">
           <span>不得持有客户资产(轻资产)</span>
         </div>
