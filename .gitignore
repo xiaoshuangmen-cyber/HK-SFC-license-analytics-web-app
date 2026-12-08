@@ -10,5 +10,8 @@ scratch/
 sfc_default_data.json
 sfc_lean_data.json
 
-# Local env
+# Local env & Node
 .env
+.env.local
+node_modules/
+.vercel/

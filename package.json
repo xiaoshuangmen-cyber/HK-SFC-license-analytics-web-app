@@ -1,0 +1,9 @@
+{
+  "name": "hk-sfc-license-analytics-web-app",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  }
+}

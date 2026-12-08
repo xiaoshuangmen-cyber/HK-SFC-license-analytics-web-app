@@ -7,9 +7,9 @@
 const AppState = {
   rawRecords: [],       // 全量解析记录
   filteredRecords: [],  // 当前条件过滤后的记录
-  isDefaultData: true,
-  currentFilename: (window.SFC_DATA_META && window.SFC_DATA_META.filename) || 'SFC_持牌公司名单_20261102_103647.xlsx',
-  lastUpdateTime: (window.SFC_DATA_META && window.SFC_DATA_META.lastUpdate) || '2026-11-02 10:36',
+  dataSourceType: 'default', // 'cloud' | 'default' | 'local'
+  currentFilename: (window.SFC_DATA_META && window.SFC_DATA_META.filename) || 'SFC_持牌公司名单_20261207_114606.xlsx',
+  lastUpdateTime: (window.SFC_DATA_META && window.SFC_DATA_META.lastUpdate) || '2026-12-07 11:46',
   
   // 过滤控制
   filterLicenseType: 'all', // all, type1, type9, both, bank, no_asset, va
@@ -110,20 +110,9 @@ function initEventListeners() {
   }
 
   if (resetBtn) {
-    resetBtn.addEventListener('click', async () => {
-      await clearCustomData();
+    resetBtn.addEventListener('click', () => {
       loadInitialData();
-      showToast('已恢复系统预置的最新全量数据', 'success');
-    });
-  }
-
-  // 还原默认数据按钮
-  const restoreDefaultBtn = document.getElementById('btn-restore-default');
-  if (restoreDefaultBtn) {
-    restoreDefaultBtn.addEventListener('click', async () => {
-      await clearCustomData();
-      loadInitialData();
-      showToast('已恢复系统预置的最新全量数据', 'success');
+      showToast('已刷新最新数据', 'success');
     });
   }
 
@@ -201,90 +190,97 @@ function initEventListeners() {
   });
 }
 
-// IndexedDB 轻量持久化存储，保障用户在浏览器端上传 Excel 后刷新依然保留
-const DB_NAME = 'SFC_Analytics_DB';
-const DB_STORE = 'uploaded_dataset';
-const DB_KEY = 'latest_excel';
-
-function openAppDB() {
-  return new Promise((resolve) => {
-    if (!window.indexedDB) return resolve(null);
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains(DB_STORE)) {
-        db.createObjectStore(DB_STORE);
-      }
-    };
-    request.onsuccess = (e) => resolve(e.target.result);
-    request.onerror = () => resolve(null);
-  });
-}
-
-async function saveCustomData(filename, lastUpdate, records) {
-  try {
-    const db = await openAppDB();
-    if (!db) return;
-    const tx = db.transaction(DB_STORE, 'readwrite');
-    tx.objectStore(DB_STORE).put({ filename, lastUpdate, records }, DB_KEY);
-  } catch (err) {
-    console.warn('保存本地数据失败:', err);
+// 云端共享数据接口（Vercel Serverless Function + Vercel Blob）
+// 任何访客导入数据后会同步至云端，之后所有访客打开网站都将看到最新数据
+async function fetchCloudData() {
+  if (window.location.protocol === 'file:') {
+    return { configured: false, hasData: false };
   }
-}
-
-async function loadCustomData() {
   try {
-    const db = await openAppDB();
-    if (!db) return null;
-    return new Promise((resolve) => {
-      const tx = db.transaction(DB_STORE, 'readonly');
-      const req = tx.objectStore(DB_STORE).get(DB_KEY);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
+    const res = await fetch(`/api/data?t=${Date.now()}`, {
+      method: 'GET',
+      cache: 'no-store'
     });
+    if (!res.ok) {
+      return { configured: false, hasData: false };
+    }
+    return await res.json();
   } catch (err) {
-    return null;
+    console.warn('读取云端数据接口失败，将使用预置数据:', err);
+    return { configured: false, hasData: false };
   }
 }
 
-async function clearCustomData() {
+async function publishCloudData(meta, records) {
+  if (window.location.protocol === 'file:') {
+    return {
+      ok: false,
+      configured: false,
+      error: '当前为本地文件模式 (file://)，无法同步到云端，仅限本次本地预览'
+    };
+  }
   try {
-    const db = await openAppDB();
-    if (!db) return;
-    const tx = db.transaction(DB_STORE, 'readwrite');
-    tx.objectStore(DB_STORE).delete(DB_KEY);
+    const res = await fetch('/api/data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ meta, records })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        configured: data.configured !== false,
+        error: data.error || `云端保存失败 (HTTP ${res.status})`
+      };
+    }
+    return data;
   } catch (err) {
-    console.warn('清除本地数据失败:', err);
+    return {
+      ok: false,
+      configured: false,
+      error: err.message || '网络异常，无法连接云端接口'
+    };
   }
 }
 
-// 加载初始数据
+// 从文件名提取基准时间（如 SFC_持牌公司名单_20261207_114606.xlsx -> 2026-12-07 11:46）
+function formatTimeFromFilename(filename) {
+  const match = String(filename || '').match(/(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})/);
+  if (match) {
+    return `${match[1]}-${match[2]}-${match[3]} ${match[4]}:${match[5]}`;
+  }
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+// 加载初始数据：优先加载云端最新共享数据，无云端数据时回退至预置默认数据
 async function loadInitialData() {
-  // 1. 优先尝试从本地 IndexedDB 读取用户此前导入过的自定义数据
-  const custom = await loadCustomData();
-  if (custom && Array.isArray(custom.records) && custom.records.length > 0) {
-    AppState.rawRecords = custom.records;
-    AppState.isDefaultData = false;
-    AppState.currentFilename = custom.filename;
-    AppState.lastUpdateTime = custom.lastUpdate;
-    updateSourceBadge(true);
+  // 1. 优先从云端读取最新共享数据（确保所有访客看到一致的最新版本）
+  const cloud = await fetchCloudData();
+  if (cloud && cloud.hasData && Array.isArray(cloud.records) && cloud.records.length > 0) {
+    AppState.rawRecords = cloud.records;
+    AppState.dataSourceType = 'cloud';
+    AppState.currentFilename = (cloud.meta && cloud.meta.filename) || '云端最新数据.xlsx';
+    AppState.lastUpdateTime = (cloud.meta && cloud.meta.lastUpdate) || formatTimeFromFilename(AppState.currentFilename);
+    updateSourceBadge('cloud');
     applyFiltersAndRender();
     return;
   }
 
-  // 2. 加载系统预置默认数据（动态读取最新抓取的元数据）
+  // 2. 回退加载系统预置默认数据
   if (window.SFC_DATA_META) {
     AppState.currentFilename = window.SFC_DATA_META.filename;
     AppState.lastUpdateTime = window.SFC_DATA_META.lastUpdate;
   } else {
-    AppState.currentFilename = 'SFC_持牌公司名单_20261102_103647.xlsx';
-    AppState.lastUpdateTime = '2026-11-02 10:36';
+    AppState.currentFilename = 'SFC_持牌公司名单_20261207_114606.xlsx';
+    AppState.lastUpdateTime = '2026-12-07 11:46';
   }
 
   if (window.SFC_DEFAULT_DATA && Array.isArray(window.SFC_DEFAULT_DATA)) {
     AppState.rawRecords = window.SFC_DEFAULT_DATA;
-    AppState.isDefaultData = true;
-    updateSourceBadge(false);
+    AppState.dataSourceType = 'default';
+    updateSourceBadge('default');
     applyFiltersAndRender();
   } else {
     // 降级尝试从本地抓取 json
@@ -292,8 +288,8 @@ async function loadInitialData() {
       .then(res => res.json())
       .then(data => {
         AppState.rawRecords = data.map(normalizeRawRecord);
-        AppState.isDefaultData = true;
-        updateSourceBadge(false);
+        AppState.dataSourceType = 'default';
+        updateSourceBadge('default');
         applyFiltersAndRender();
       })
       .catch(err => {
@@ -332,7 +328,7 @@ function handleExcelUpload(file) {
   if (dropzoneText) dropzoneText.textContent = `正在智能解析 ${file.name} 中...`;
 
   const reader = new FileReader();
-  reader.onload = function(e) {
+  reader.onload = async function(e) {
     try {
       const data = new Uint8Array(e.target.result);
       const workbook = XLSX.read(data, { type: 'array' });
@@ -345,7 +341,7 @@ function handleExcelUpload(file) {
       }
 
       // 提取转换
-      AppState.rawRecords = jsonRows.map(row => {
+      const parsedRecords = jsonRows.map(row => {
         // 查找键名容错
         const findVal = (keywords) => {
           for (let k of Object.keys(row)) {
@@ -403,17 +399,35 @@ function handleExcelUpload(file) {
         };
       });
 
-      AppState.isDefaultData = false;
+      const lastUpdate = formatTimeFromFilename(file.name);
+      const meta = {
+        filename: file.name,
+        total: parsedRecords.length,
+        lastUpdate
+      };
+
+      // 先刷新当前页面视图，让操作者立刻看到最新结果
+      AppState.rawRecords = parsedRecords;
       AppState.currentFilename = file.name;
-      AppState.lastUpdateTime = new Date().toLocaleString();
+      AppState.lastUpdateTime = lastUpdate;
       AppState.currentPage = 1;
-
-      // 持久化存储到 IndexedDB
-      saveCustomData(file.name, AppState.lastUpdateTime, AppState.rawRecords);
-
-      updateSourceBadge(true);
+      AppState.dataSourceType = 'local';
+      updateSourceBadge('syncing');
       applyFiltersAndRender();
-      showToast(`成功解析导入 ${AppState.rawRecords.length} 家持牌公司数据！已自动保存在本地`, 'success');
+
+      // 同步发布到云端，确保后续所有访客打开网站都能看到最新数据
+      if (dropzoneText) dropzoneText.textContent = `正在同步 ${parsedRecords.length} 家公司数据至云端...`;
+      const publishRes = await publishCloudData(meta, parsedRecords);
+
+      if (publishRes && publishRes.ok) {
+        AppState.dataSourceType = 'cloud';
+        updateSourceBadge('cloud');
+        showToast(`已同步至云端！共 ${parsedRecords.length} 家持牌公司，所有访客现在均可查看最新数据`, 'success');
+      } else {
+        AppState.dataSourceType = 'local';
+        updateSourceBadge('local');
+        showToast(`当前仅本地预览（云端同步未完成：${(publishRes && publishRes.error) || '请检查 Vercel Blob 配置'}）`, 'error');
+      }
     } catch (err) {
       console.error(err);
       showToast(`Excel 解析失败: ${err.message}`, 'error');
@@ -425,23 +439,40 @@ function handleExcelUpload(file) {
 }
 
 // 更新数据源标识
-function updateSourceBadge(isCustom = !AppState.isDefaultData) {
+function updateSourceBadge(sourceType = AppState.dataSourceType) {
   const fileBadge = document.getElementById('current-file-badge');
   const countBadge = document.getElementById('current-count-badge');
   const timeBadge = document.getElementById('current-time-badge');
-  const customTag = document.getElementById('ds-custom-tag');
+  const cloudTag = document.getElementById('ds-cloud-tag');
+  const cloudTagText = document.getElementById('ds-cloud-tag-text');
+  const cloudDot = document.getElementById('ds-cloud-dot');
   const tipTag = document.getElementById('ds-tip');
   
   if (fileBadge) fileBadge.textContent = AppState.currentFilename;
   if (countBadge) countBadge.textContent = `${AppState.rawRecords.length.toLocaleString()} 家`;
   if (timeBadge) timeBadge.textContent = AppState.lastUpdateTime;
 
-  if (customTag && tipTag) {
-    if (isCustom) {
-      customTag.style.display = 'inline-flex';
+  if (cloudTag && tipTag) {
+    if (sourceType === 'cloud') {
+      cloudTag.style.display = 'inline-flex';
+      cloudTag.style.color = '#34D399';
+      if (cloudDot) cloudDot.style.background = '#10B981';
+      if (cloudTagText) cloudTagText.textContent = '云端全局数据（所有访客同步）';
+      tipTag.style.display = 'none';
+    } else if (sourceType === 'syncing') {
+      cloudTag.style.display = 'inline-flex';
+      cloudTag.style.color = '#38BDF8';
+      if (cloudDot) cloudDot.style.background = '#06B6D4';
+      if (cloudTagText) cloudTagText.textContent = '正在发布到云端...';
+      tipTag.style.display = 'none';
+    } else if (sourceType === 'local') {
+      cloudTag.style.display = 'inline-flex';
+      cloudTag.style.color = '#FBBF24';
+      if (cloudDot) cloudDot.style.background = '#F59E0B';
+      if (cloudTagText) cloudTagText.textContent = '仅本地预览（云端未同步）';
       tipTag.style.display = 'none';
     } else {
-      customTag.style.display = 'none';
+      cloudTag.style.display = 'none';
       tipTag.style.display = 'inline';
     }
   }

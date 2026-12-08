@@ -10,9 +10,9 @@
 
 ## 🌟 核心特性
 
-- **🚀 零配置 Vercel 静态托管**：纯静态现代单页应用 (SPA)，无需后端数据库或运行时，零构建依赖，秒级全球 CDN 部署。
-- **📊 预置全量真实数据**：开箱即用，已内置香港 SFC 2026 年 11 月初最新全量 3,680 家持牌公司完整字段。
-- **📥 Excel 动态解析与本地持久化**：集成 SheetJS 前端流式解析，支持拖拽或选择任意版本的 `SFC_持牌公司名单_*.xlsx` 文件，毫秒级自适应识别并重绘全站图表，同时利用 IndexedDB 本地持久化，刷新页面不丢失。
+- **🚀 Vercel 全栈托管 + 云端全局同步**：前端静态页面配合 Vercel Serverless Function (`/api/data`) 与 Vercel Blob，任何人导入最新 Excel 后即刻同步至云端，之后所有访客打开网站都将自动看到最新数据。
+- **📊 预置全量真实数据**：开箱即用，已内置香港 SFC 2026 年 12 月最新全量 3,700 家持牌公司完整字段作为默认兜底数据。
+- **📥 Excel 动态解析与云端发布**：集成 SheetJS 前端流式解析，连击页面右上角空白区域 3 次即可展开导入面板，支持拖拽或选择任意版本的 `SFC_持牌公司名单_*.xlsx` 文件，解析后自动推送至云端全局生效。
 - **🔄 一键数据编译脚本**：提供 `update_data.py`，每次执行爬虫生成最新 Excel 表格后，只需运行一行命令即可自动同步编译为前端静态数据集。
 - **📈 深度周期与趋势分析**：
   - **按年维度 (Annual Trend)**：历年新发牌照总数量柱状走势、累计存量总规模曲线、同比增减幅 (YoY)。
@@ -32,10 +32,12 @@
 ```text
 ├── index.html          # 主页面 HTML
 ├── analytics.css       # 现代暗黑毛玻璃 UI/UX 样式规范
-├── analytics.js        # 数据分析引擎、Excel 解析与 ECharts 交互逻辑
-├── default_data.js     # 预置 3,680 家持牌法团全量真实数据集 (动态同步最新抓取)
+├── analytics.js        # 数据分析引擎、Excel 解析与云端同步交互逻辑
+├── api/data.js         # Vercel Serverless API（基于 Vercel Blob 实现全局数据读写）
+├── package.json        # Node 依赖配置（@vercel/blob）
+├── default_data.js     # 预置 3,700 家持牌法团全量真实数据集 (默认兜底数据)
 ├── update_data.py      # 自动检索最新 Excel 并编译为前端数据源的脚本
-├── vercel.json         # Vercel 静态托管与路由安全标头配置
+├── vercel.json         # Vercel 托管与缓存安全标头配置
 ├── data/               # 抓取的 SFC 持牌公司名单 Excel 数据归档
 └── README.md           # 项目说明文档
 ```
@@ -57,12 +59,12 @@ python3 -m http.server 8080
 
 ---
 
-## ☁️ 部署到 Vercel 指南
+## ☁️ 部署到 Vercel 并开启云端全局同步
 
-1. 登录 [Vercel 官网](https://vercel.com)。
-2. 点击 **Add New Project**，导入本 GitHub 仓库。
-3. **Framework Preset** 选择 **Other**（静态应用）。
-4. 点击 **Deploy**，约 30 秒即可获得专属全球 HTTPS 加速域名！
+1. 登录 [Vercel 官网](https://vercel.com)，导入本 GitHub 仓库并完成首次 **Deploy**。
+2. 进入该项目的 **Storage** 标签页，点击 **Create Database** -> 选择 **Blob**（访问权限保持默认 **Public**）。
+3. 将新创建的 Blob Store **Connect** 到本项目（Vercel 会自动注入 `BLOB_READ_WRITE_TOKEN` 环境变量）。
+4. 触发一次 **Redeploy**，即可生效！此后任何人通过网页导入新 Excel，全网所有访客刷新即可看到最新数据。
 
 ---
 
